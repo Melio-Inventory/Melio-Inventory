@@ -106,6 +106,18 @@
     background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-size:14px;z-index:20;
     max-width:90vw;opacity:0;transition:opacity .2s;pointer-events:none}
   .toast.show{opacity:1}
+  /* orders */
+  .shelf{margin-bottom:14px}
+  .shelf-h{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:4px 4px 8px}
+  .shelf-h b{font-size:16px;display:flex;align-items:center;gap:8px}
+  .shelf-h b svg{width:18px;height:18px;color:var(--accent)}
+  .shelf-h span{font-size:13px;color:var(--muted);white-space:nowrap}
+  .ord .qty{color:var(--accent)}
+  .ord .qty small{display:block;font-size:11px;font-weight:500;color:var(--muted)}
+  .recv{flex:0 0 auto;min-height:38px;padding:7px 12px;font-size:14px}
+  .tag.ordered{background:var(--accent-soft);color:var(--accent)}
+  .suggest .item{cursor:default}
+  nav button{max-width:200px}
 </style>
 </head>
 <body>
@@ -156,6 +168,25 @@
     </div>
   </section>
 
+  <!-- ORDERS -->
+  <section id="view-orders" class="view">
+    <div class="stats">
+      <div class="stat"><b id="stOrdItems">0</b><span>items on order</span></div>
+      <div class="stat"><b id="stOrdUnits">0</b><span>units on order</span></div>
+      <div class="stat"><b id="stOrdShelves">0</b><span>shelves</span></div>
+    </div>
+    <input id="ordSearch" type="search" placeholder="Search ordered items or shelves">
+    <div id="orders" style="margin-top:14px"></div>
+    <div id="suggest" class="card suggest hidden">
+      <h2>Low stock, not ordered yet</h2>
+      <div id="suggestList" class="list" style="border:0"></div>
+    </div>
+    <div class="row" style="margin-top:4px">
+      <button id="orderItemBtn">+ Order an item</button>
+      <button id="ordCsvBtn">Export order list</button>
+    </div>
+  </section>
+
   <!-- LABELS -->
   <section id="view-labels" class="view">
     <div class="card stack">
@@ -175,6 +206,7 @@
 <nav>
   <button data-view="scan" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><path d="M8 12h8"/></svg>Scan</button>
   <button data-view="items"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8M12 13v8"/></svg>Items</button>
+  <button data-view="orders"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7h13v10H3z"/><path d="M16 10h3l2 3v4h-5"/><circle cx="7" cy="18" r="1.8"/><circle cx="18" cy="18" r="1.8"/></svg><span id="navOrd">Orders</span></button>
   <button data-view="labels"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3zM18 18h3v3h-3z"/></svg>Labels</button>
 </nav>
 
@@ -274,6 +306,23 @@ async function adjust(code, delta, note){
   const qty = Math.max(0, (Number(it.qty) || 0) + delta);
   const history = [{t: now(), d: qty - (Number(it.qty)||0), q: qty, note: note || ""}, ...(it.history || [])].slice(0, 25);
   await Store.save({...it, qty, history});
+}
+
+/* ---------- orders ---------- */
+const onOrder = it => Math.max(0, Number(it && it.ordered) || 0);
+async function markOrdered(code, n, note){
+  const it = Store.get(code); if (!it) return;
+  await Store.save({...it, ordered: onOrder(it) + n, orderedAt: now(), orderNote: String(note).trim().slice(0, 120)});
+}
+async function receiveOrder(code){
+  const it = Store.get(code); if (!it || !onOrder(it)) return;
+  const n = onOrder(it), qty = (Number(it.qty) || 0) + n;
+  const history = [{t: now(), d: n, q: qty, note: "order received"}, ...(it.history || [])].slice(0, 25);
+  await Store.save({...it, qty, history, ordered: 0, orderedAt: null, orderNote: ""});
+}
+async function cancelOrder(code){
+  const it = Store.get(code); if (!it) return;
+  await Store.save({...it, ordered: 0, orderedAt: null, orderNote: ""});
 }
 
 /* ---------- downloads ---------- */
@@ -451,8 +500,21 @@ function openItem(code){
       <button data-a="take" style="flex:0 0 auto">Remove</button>
       <button data-a="add" class="primary" style="flex:0 0 auto">Add</button>
     </div>
+    <div class="card" style="padding:12px;margin:10px 0 0;box-shadow:none;background:var(--bg)">
+      ${onOrder(it) ? `
+        <div class="row" style="justify-content:space-between">
+          <div><b>${onOrder(it)} on order</b><div class="muted" style="font-size:13px">Ordered ${fmtTime(it.orderedAt)}${it.orderNote ? " · " + esc(it.orderNote) : ""}</div></div>
+          <button data-a="receive" class="primary" style="flex:0 0 auto">Received</button>
+          <button data-a="cancelorder" style="flex:0 0 auto">Cancel</button>
+        </div>` : `
+        <div class="row">
+          <input id="ordAmt" type="number" inputmode="numeric" min="1" placeholder="Qty to order" style="flex:1">
+          <input id="ordNote" placeholder="Supplier / note" style="flex:1.4">
+          <button data-a="order" style="flex:0 0 auto">Mark ordered</button>
+        </div>`}
+    </div>
     <dl class="kv">
-      ${it.location ? `<dt>Location</dt><dd>${esc(it.location)}</dd>` : ""}
+      ${it.location ? `<dt>Shelf</dt><dd>${esc(it.location)}</dd>` : ""}
       ${it.category ? `<dt>Category</dt><dd>${esc(it.category)}</dd>` : ""}
       ${it.min !== "" && it.min != null ? `<dt>Low at</dt><dd>${esc(it.min)} or fewer</dd>` : ""}
       ${it.notes ? `<dt>Notes</dt><dd>${esc(it.notes)}</dd>` : ""}
@@ -476,6 +538,14 @@ $("#sheet").addEventListener("click", async e => {
     else if (a === "dec") await adjust(code, -1);
     else if (a === "add") await adjust(code, amt(), "added");
     else if (a === "take") await adjust(code, -amt(), "removed");
+    else if (a === "order"){
+      const n = parseInt(($("#ordAmt") || {}).value, 10);
+      if (!(n > 0)){ toast("Enter how many you ordered."); return; }
+      await markOrdered(code, n, ($("#ordNote") || {}).value || "");
+      toast("Added to Orders.");
+    }
+    else if (a === "receive"){ await receiveOrder(code); toast("Received — stock updated."); }
+    else if (a === "cancelorder") await cancelOrder(code);
     else if (a === "edit") return openForm(Store.get(code), false);
     else if (a === "qr"){
       const it = Store.get(code);
@@ -504,7 +574,7 @@ function openForm(it, isNew){
         <div><label>Quantity</label><input name="qty" type="number" inputmode="numeric" min="0" value="${esc(it.qty ?? 1)}"></div>
         <div><label>Low-stock alert at</label><input name="min" type="number" inputmode="numeric" min="0" value="${esc(it.min ?? "")}" placeholder="optional"></div>
       </div>
-      <label>Location</label><input name="location" value="${esc(it.location)}" placeholder="e.g. Garage shelf B" list="locList">
+      <label>Shelf / location</label><input name="location" value="${esc(it.location)}" placeholder="e.g. Shelf B" list="locList">
       <label>Category</label><input name="category" value="${esc(it.category)}" placeholder="e.g. Electrical" list="catList">
       <label>Notes</label><textarea name="notes" placeholder="optional">${esc(it.notes)}</textarea>
       <label>Code</label><input name="code" value="${esc(it.code)}" ${isNew ? "" : "readonly"} placeholder="Leave blank to generate one">
@@ -525,6 +595,7 @@ function openForm(it, isNew){
     if (!prev) history = [{t: now(), d: qty, q: qty, note: "created"}];
     else if (qty !== Number(prev.qty)) history = [{t: now(), d: qty - Number(prev.qty || 0), q: qty, note: "edited"}, ...history].slice(0, 25);
     const item = {
+      ordered: prev ? onOrder(prev) : 0, orderedAt: prev ? (prev.orderedAt || null) : null, orderNote: prev ? (prev.orderNote || "") : "",
       code, name: f.name.value.trim(), qty,
       min: f.min.value === "" ? "" : Math.max(0, parseInt(f.min.value, 10) || 0),
       location: f.location.value.trim(), category: f.category.value.trim(), notes: f.notes.value.trim(),
@@ -557,11 +628,21 @@ function renderItems(){
   const shown = all.filter(i =>
     (filter === "All" || (filter === "Low stock" ? isLow(i) : i.category === filter)) &&
     (!q || [i.name, i.code, i.location, i.category, i.notes].some(v => String(v||"").toLowerCase().includes(q))));
-  $("#list").innerHTML = shown.length ? shown.map(i => `
-    <div class="item ${isLow(i) ? "low" : ""}" data-code="${esc(i.code)}">
-      <div class="meta"><div class="name">${esc(i.name || "Unnamed")}${isLow(i) ? '<span class="tag">LOW</span>' : ""}</div>
-      <div class="sub">${esc([i.location, i.category].filter(Boolean).join(" · ") || i.code)}</div></div>
-      <div class="qty">${Number(i.qty)||0}</div>
+  const byShelf = new Map();
+  for (const i of shown){ const s = (i.location || "").trim() || NO_SHELF; if (!byShelf.has(s)) byShelf.set(s, []); byShelf.get(s).push(i); }
+  const shelves = [...byShelf.entries()].sort(([a],[b]) =>
+    a === NO_SHELF ? 1 : b === NO_SHELF ? -1 : a.localeCompare(b, undefined, {numeric: true, sensitivity: "base"}));
+  $("#list").classList.toggle("list", !shown.length);
+  $("#list").innerHTML = shown.length ? shelves.map(([shelf, items]) => `
+    <div class="shelf">
+      <div class="shelf-h"><b>${shelfIcon}${esc(shelf)}</b><span>${items.length} item${items.length === 1 ? "" : "s"}</span></div>
+      <div class="list">${items.map(i => `
+        <div class="item ${isLow(i) ? "low" : ""}" data-code="${esc(i.code)}">
+          <div class="meta"><div class="name">${esc(i.name || "Unnamed")}${isLow(i) ? '<span class="tag">LOW</span>' : ""}${onOrder(i) ? `<span class="tag ordered">+${onOrder(i)} ORDERED</span>` : ""}</div>
+          <div class="sub">${esc(i.category || i.code)}</div></div>
+          <div class="qty">${Number(i.qty)||0}</div>
+        </div>`).join("")}
+      </div>
     </div>`).join("")
     : `<div class="empty">${all.length ? "No matches." : "No items yet. Scan a code or tap “Add item” to start."}</div>`;
 }
@@ -570,6 +651,98 @@ $("#search").oninput = renderItems;
 $("#list").onclick = e => { const r = e.target.closest("[data-code]"); if (r) openItem(r.dataset.code); };
 $("#newItemBtn").onclick = () => openForm({code: ""}, true);
 $("#genBtn").onclick = () => openForm({code: newCode()}, true);
+
+/* ---------- orders view: grouped by shelf ---------- */
+const NO_SHELF = "No shelf set";
+const shelfIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 4h18M3 12h18M3 20h18M5 4v16M19 4v16"/></svg>';
+function orderGroups(q){
+  const groups = new Map();
+  for (const it of sortedItems()){
+    if (!onOrder(it)) continue;
+    const shelf = (it.location || "").trim() || NO_SHELF;
+    if (q && ![it.name, it.code, shelf, it.category, it.orderNote].some(v => String(v||"").toLowerCase().includes(q))) continue;
+    if (!groups.has(shelf)) groups.set(shelf, []);
+    groups.get(shelf).push(it);
+  }
+  return [...groups.entries()].sort(([a],[b]) =>
+    a === NO_SHELF ? 1 : b === NO_SHELF ? -1 : a.localeCompare(b, undefined, {numeric: true, sensitivity: "base"}));
+}
+function renderOrders(){
+  const ordered = [...Store.items.values()].filter(onOrder);
+  const shelves = new Set(ordered.map(i => (i.location || "").trim() || NO_SHELF));
+  $("#stOrdItems").textContent = ordered.length;
+  $("#stOrdUnits").textContent = ordered.reduce((s,i) => s + onOrder(i), 0);
+  $("#stOrdShelves").textContent = shelves.size;
+  $("#navOrd").textContent = ordered.length ? `Orders (${ordered.length})` : "Orders";
+
+  const q = $("#ordSearch").value.trim().toLowerCase();
+  const groups = orderGroups(q);
+  $("#orders").innerHTML = groups.length ? groups.map(([shelf, items]) => `
+    <div class="shelf">
+      <div class="shelf-h"><b>${shelfIcon}${esc(shelf)}</b><span>${items.length} item${items.length === 1 ? "" : "s"} · ${items.reduce((s,i) => s + onOrder(i), 0)} units</span></div>
+      <div class="list">${items.map(i => `
+        <div class="item ord" data-code="${esc(i.code)}">
+          <div class="meta"><div class="name">${esc(i.name || "Unnamed")}</div>
+          <div class="sub">In stock ${Number(i.qty)||0} · ordered ${i.orderedAt ? fmtTime(i.orderedAt) : "—"}${i.orderNote ? " · " + esc(i.orderNote) : ""}</div></div>
+          <div class="qty">+${onOrder(i)}<small>on order</small></div>
+          <button class="recv primary" data-recv="${esc(i.code)}">Received</button>
+        </div>`).join("")}
+      </div>
+    </div>`).join("")
+    : `<div class="list"><div class="empty">${ordered.length ? "No matches." : "Nothing on order. Open an item and tap “Mark ordered”, or use the button below."}</div></div>`;
+
+  const sug = sortedItems().filter(i => isLow(i) && !onOrder(i));
+  $("#suggest").classList.toggle("hidden", !sug.length);
+  $("#suggestList").innerHTML = sug.slice(0, 10).map(i => `
+    <div class="item" style="padding:10px 0">
+      <div class="meta"><div class="name">${esc(i.name || "Unnamed")}</div><div class="sub">${esc(i.location || NO_SHELF)} · ${Number(i.qty)||0} left</div></div>
+      <button class="recv" data-open="${esc(i.code)}">Order…</button>
+    </div>`).join("");
+}
+$("#ordSearch").oninput = renderOrders;
+$("#orders").onclick = async e => {
+  const r = e.target.closest("[data-recv]");
+  if (r){
+    r.disabled = true;
+    try { await receiveOrder(r.dataset.recv); toast("Received — stock updated."); } catch(err){ r.disabled = false; }
+    return;
+  }
+  const row = e.target.closest("[data-code]"); if (row) openItem(row.dataset.code);
+};
+$("#suggestList").onclick = e => {
+  const b = e.target.closest("[data-open]"); if (!b) return;
+  openItem(b.dataset.open); setTimeout(() => { const a = $("#ordAmt"); if (a) a.focus(); }, 60);
+};
+$("#orderItemBtn").onclick = () => {
+  const items = sortedItems();
+  if (!items.length){ toast("Add some items first."); return; }
+  openCode = null;
+  openSheet(`
+    <div class="row" style="align-items:flex-start"><div><h3>Order an item</h3></div><button data-a="close" style="flex:0 0 auto">✕</button></div>
+    <form id="pickForm">
+      <label>Item</label>
+      <select name="code">${items.map(i => `<option value="${esc(i.code)}">${esc(i.name || i.code)}${i.location ? " — " + esc(i.location) : ""}${onOrder(i) ? " (" + onOrder(i) + " already on order)" : ""}</option>`).join("")}</select>
+      <div class="row">
+        <div><label>Quantity</label><input name="n" type="number" inputmode="numeric" min="1" value="1"></div>
+        <div><label>Supplier / note</label><input name="note" placeholder="optional"></div>
+      </div>
+      <button class="primary big" style="margin-top:16px">Add to orders</button>
+    </form>`);
+  $("#pickForm").onsubmit = async e => {
+    e.preventDefault(); const f = e.target, n = parseInt(f.n.value, 10);
+    if (!(n > 0)){ toast("Enter a quantity."); return; }
+    try { await markOrdered(f.code.value, n, f.note.value); } catch(err){ return; }
+    closeSheet(); toast("Added to Orders.");
+  };
+};
+$("#ordCsvBtn").onclick = () => {
+  const cell = v => { v = v == null ? "" : String(v); return /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; };
+  const rows = [["shelf","name","code","on_order","in_stock","ordered_on","note"].join(",")];
+  for (const [shelf, items] of orderGroups("")) for (const i of items)
+    rows.push([shelf, i.name, i.code, onOrder(i), Number(i.qty)||0, i.orderedAt ? new Date(i.orderedAt).toISOString().slice(0,10) : "", i.orderNote].map(cell).join(","));
+  if (rows.length === 1){ toast("Nothing on order."); return; }
+  saveFile(`orders-${new Date().toISOString().slice(0,10)}.csv`, rows.join("\n"));
+};
 
 function renderLabels(){
   const all = sortedItems();
@@ -597,7 +770,7 @@ function renderRecent(){
 $("#recent").onclick = e => { const r = e.target.closest("[data-code]"); if (r) openItem(r.dataset.code); };
 
 function toCsv(){
-  const cols = ["code","name","qty","min","location","category","notes","updatedAt"];
+  const cols = ["code","name","qty","ordered","min","location","category","notes","updatedAt"];
   const cell = v => { v = v == null ? "" : String(v); return /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; };
   return [cols.join(","), ...sortedItems().map(i => cols.map(c =>
     cell(c === "updatedAt" && i[c] ? new Date(i[c]).toISOString() : i[c])).join(","))].join("\n");
@@ -615,7 +788,7 @@ Store.onChange = () => {
   const pill = $("#modePill");
   pill.textContent = Store.mode === "cloud" ? "Synced to your account" : "Saved on this device";
   pill.classList.toggle("local", Store.mode !== "cloud");
-  renderItems(); renderLabels(); renderRecent();
+  renderItems(); renderOrders(); renderLabels(); renderRecent();
   if (openCode && $("#backdrop").classList.contains("open") && !$("#itemForm")) openItem(openCode);
 };
 Store.init();
