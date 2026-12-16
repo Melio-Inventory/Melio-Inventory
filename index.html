@@ -76,6 +76,20 @@
   .qty{font-variant-numeric:tabular-nums;font-weight:700;font-size:18px;min-width:44px;text-align:right}
   .low .qty{color:var(--warn)}
   .tag{font-size:11px;padding:2px 7px;border-radius:999px;background:var(--warn-soft);color:var(--warn);margin-left:6px;font-weight:600}
+  .tag.ord{background:var(--accent-soft);color:var(--accent)}
+  .tag.late{background:var(--danger-soft);color:var(--danger)}
+  .tag.done{background:var(--line);color:var(--muted)}
+  .grouphead{display:flex;justify-content:space-between;gap:10px;padding:9px 14px;background:var(--bg);border-bottom:1px solid var(--line);
+    font-size:13px;font-weight:700;letter-spacing:.03em;text-transform:uppercase}
+  .grouphead span+span{font-weight:500;text-transform:none;letter-spacing:0;color:var(--muted)}
+  .item .act{flex:0 0 auto;min-height:36px;padding:6px 12px;font-size:14px}
+  .sec{display:flex;align-items:baseline;justify-content:space-between;margin:20px 0 8px}
+  .sec h2{margin:0}
+  nav button{position:relative}
+  .badge{position:absolute;top:4px;left:calc(50% + 6px);background:var(--accent);color:var(--accent-ink);font-size:11px;font-weight:700;
+    border-radius:999px;padding:1px 6px;min-width:18px}
+  .badge:empty{display:none}
+  .eta{font-size:15px;font-weight:600;margin:10px 0 0}
   .empty{padding:28px 16px;text-align:center;color:var(--muted)}
   /* labels grid */
   .labels{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px}
@@ -152,13 +166,29 @@
       <div class="stat"><b id="stUnits">0</b><span>units total</span></div>
       <div class="stat"><b id="stLow">0</b><span>low stock</span></div>
     </div>
-    <input id="search" type="search" placeholder="Search name, code, location, category">
+    <input id="search" type="search" placeholder="Search name, shelf, code, category">
     <div class="chips" id="chips"></div>
     <div id="list" class="list"></div>
     <div class="row" style="margin-top:14px">
       <button id="newItemBtn">+ Add item</button>
       <button id="csvBtn">Export CSV</button>
     </div>
+  </section>
+
+  <!-- ORDERS -->
+  <section id="view-orders" class="view">
+    <div class="stats">
+      <div class="stat"><b id="stOpen">0</b><span>on the way</span></div>
+      <div class="stat"><b id="stWeek">0</b><span>due this week</span></div>
+      <div class="stat"><b id="stLate">0</b><span>late</span></div>
+    </div>
+    <button id="newOrderBtn" class="primary big">+ New order</button>
+    <div class="sec"><h2>Needs ordering</h2><span class="muted">low stock, not ordered yet</span></div>
+    <div id="needsList" class="list"></div>
+    <div class="sec"><h2>On the way</h2></div>
+    <div id="onWayList" class="list"></div>
+    <div class="sec"><h2>Received</h2></div>
+    <div id="receivedList" class="list"></div>
   </section>
 
   <!-- LABELS -->
@@ -180,6 +210,7 @@
 <nav>
   <button data-view="scan" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><path d="M8 12h8"/></svg>Scan</button>
   <button data-view="items"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8M12 13v8"/></svg>Items</button>
+  <button data-view="orders"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 3h13v13H1zM14 8h4l4 4v4h-8"/><circle cx="5.5" cy="18.5" r="2"/><circle cx="18.5" cy="18.5" r="2"/></svg><span class="badge" id="orderBadge"></span>Orders</button>
   <button data-view="labels"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3zM18 18h3v3h-3z"/></svg>Labels</button>
 </nav>
 
@@ -222,6 +253,21 @@ function newCode(){
   for (const b of r) s += A[b % A.length];
   return s;
 }
+const pad2 = n => String(n).padStart(2, "0");
+const todayStr = () => { const d = new Date(); return `${d.getFullYear()}-${pad2(d.getMonth()+1)}-${pad2(d.getDate())}`; };
+const parseDay = s => { const [y, m, d] = String(s || todayStr()).split("-").map(Number); return new Date(y, m - 1, d); };
+const daysFromToday = d => Math.round((d - parseDay(todayStr())) / 86400000);
+const fmtDay = d => d.toLocaleDateString(undefined, {weekday: "short", month: "short", day: "numeric"});
+const hasNum = v => v !== "" && v != null && !isNaN(Number(v));
+function etaOf(o){ if (!hasNum(o.shipDays)) return null; const d = parseDay(o.orderedOn); d.setDate(d.getDate() + Number(o.shipDays)); return d; }
+function etaInfo(o){
+  const d = etaOf(o); if (!d) return {text: "Shipping time not set", days: null};
+  const n = daysFromToday(d);
+  const text = n > 1 ? `Arrives ${fmtDay(d)} · in ${n} days` : n === 1 ? `Arrives tomorrow (${fmtDay(d)})`
+    : n === 0 ? "Arrives today" : `Was due ${fmtDay(d)} · ${-n} day${n === -1 ? "" : "s"} late`;
+  return {text, days: n};
+}
+const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
 const inClaude = !!(window.claude && typeof window.claude.use === "function");
 
 /* ==========================================================================
@@ -246,46 +292,76 @@ let savedInv = "items";
 try { savedInv = localStorage.getItem("qrinv.inv") || "items"; } catch(e){}
 if (!INVENTORIES.some(i => i.key === savedInv)) savedInv = "items";
 
-/* ---------- storage: Claude db (artifact) · Firebase (signed in) · this browser ---------- */
+/* ---------- storage: Claude db (artifact) · Firebase (signed in) · this browser ----------
+   Each inventory has two tables: its items (named by the inventory key) and its
+   orders (key + "_orders"). The same table names are used by every backend.        */
 const Store = {
-  mode: "loading", items: new Map(), readOnly: false, onChange: () => {},
-  put: null, del: null, unsub: null, user: null, fb: null, cdb: null, inv: savedInv,
-  localKey(){ return this.inv === "items" ? "qrinv.items" : "qrinv." + this.inv; },
+  mode: "loading", items: new Map(), orders: new Map(), readOnly: false, onChange: () => {},
+  user: null, fb: null, cdb: null, inv: savedInv, tables: {},
 
   async init(){
     if (inClaude){
       let db = null;
       try { db = await window.claude.use("db"); } catch(e){ db = null; }
-      if (db){ this.cdb = db; return this.useClaude(); }
+      if (db){ this.cdb = db; this.mode = "cloud"; return this.connect(); }
     }
-    this.useLocal();
+    this.mode = "local"; this.connect();
     if (FIREBASE_CONFIG.apiKey) this.initFirebase();
   },
 
-  useClaude(){
-    const col = this.cdb.collection(this.inv);
-    this.put = (id, it) => col.doc(id).set(it);
-    this.del = id => col.doc(id).delete();
-    this.mode = "cloud";
-    this.listen(cb => col.onSnapshot(snap => cb(snap.docs.map(d => [d.id, d.data()]), snap.metadata.fromCache), e => cb(null, false, e)));
+  /* An adapter gives {put(id,val), del(id), subscribe(cb)} for one table. */
+  adapter(name){
+    if (this.mode === "cloud"){
+      const col = this.cdb.collection(name);
+      return {
+        put: (id, v) => col.doc(id).set(v), del: id => col.doc(id).delete(),
+        subscribe: cb => col.onSnapshot(s => cb(s.docs.map(d => [d.id, d.data()]), s.metadata.fromCache), e => cb(null, false, e))
+      };
+    }
+    if (this.mode === "firebase"){
+      const {fs, fsM} = this.fb, col = fsM.collection(fs, "users", this.user.uid, name);
+      return {
+        put: (id, v) => fsM.setDoc(fsM.doc(col, id), v), del: id => fsM.deleteDoc(fsM.doc(col, id)),
+        subscribe: cb => fsM.onSnapshot(col, s => cb(s.docs.map(d => [d.id, d.data()]), s.metadata.fromCache), e => cb(null, false, e))
+      };
+    }
+    // local: this browser only
+    const key = "qrinv." + name, map = readLocal(name);
+    let listener = null;
+    const persist = () => { try { localStorage.setItem(key, JSON.stringify([...map.values()])); } catch(e){} };
+    return {
+      put: async (id, v) => { map.set(id, v); persist(); listener && listener([...map], false); },
+      del: async id => { map.delete(id); persist(); listener && listener([...map], false); },
+      subscribe: cb => { listener = cb; cb([...map], false); return () => { listener = null; }; }
+    };
+  },
+
+  connect(){
+    for (const t of Object.values(this.tables)) if (t.unsub) t.unsub();
+    this.items = new Map(); this.orders = new Map(); this.onChange();
+    this.tables = { items: this.open(this.inv, "items"), orders: this.open(this.inv + "_orders", "orders") };
+  },
+
+  open(name, field){
+    const t = this.adapter(name);
+    let first = true, migrated = this.mode !== "firebase";
+    const timer = setTimeout(() => { if (first) toast("Still connecting — your list may be out of date.", 4000); }, 10000);
+    t.unsub = t.subscribe((rows, fromCache, err) => {
+      if (err){ clearTimeout(timer); first = false;
+        toast("Couldn't load data (" + (err.code || "error") + ").", 5000); this.onChange(); return; }
+      this[field] = new Map(rows);
+      if (!fromCache){ first = false; clearTimeout(timer);
+        if (!migrated){ migrated = true; this.migrateLocal(name, t, this[field]); } }
+      this.onChange();
+    });
+    return t;
   },
 
   switchTo(key){
     if (key === this.inv) return;
     this.inv = key;
     try { localStorage.setItem("qrinv.inv", key); } catch(e){}
-    if (this.mode === "cloud") this.useClaude();
-    else if (this.mode === "firebase" && this.user) this.useFirebase(this.user);
-    else this.useLocal();
-  },
-
-  useLocal(){
-    if (this.unsub){ this.unsub(); this.unsub = null; }
-    this.mode = "local"; this.items = new Map();
-    try { const raw = localStorage.getItem(this.localKey()); if (raw) for (const it of JSON.parse(raw)) this.items.set(idFor(it.code), it); }
-    catch(e){ toast("This browser can't save data — changes last until you close the page."); }
-    this.put = this.del = null;
-    this.onChange();
+    this.connect();
   },
 
   async initFirebase(){
@@ -297,14 +373,12 @@ const Store = {
       this.fb = {auth, authM, fs, fsM};
       authM.getRedirectResult(auth).catch(() => {});
       authM.onAuthStateChanged(auth, user => {
-        this.user = user;
-        if (user) this.useFirebase(user); else this.useLocal();
+        this.user = user; this.mode = user ? "firebase" : "local"; this.connect();
       });
     } catch(e){
       console.error(e); toast("Sync couldn't start — saving on this device for now.", 4000);
     }
   },
-
   async signIn(){
     if (!this.fb){ toast("Sync isn't set up yet."); return; }
     const {auth, authM} = this.fb, provider = new authM.GoogleAuthProvider();
@@ -318,73 +392,45 @@ const Store = {
   },
   async signOut(){ if (this.fb) await this.fb.authM.signOut(this.fb.auth); },
 
-  useFirebase(user){
-    const {fs, fsM} = this.fb;
-    const col = fsM.collection(fs, "users", user.uid, this.inv);
-    this.put = (id, it) => fsM.setDoc(fsM.doc(col, id), it);
-    this.del = id => fsM.deleteDoc(fsM.doc(col, id));
-    this.mode = "firebase";
-    let migrated = false;
-    this.listen(cb => fsM.onSnapshot(col, {includeMetadataChanges: false},
-      snap => {
-        cb(snap.docs.map(d => [d.id, d.data()]), snap.metadata.fromCache);
-        if (!migrated && !snap.metadata.fromCache){ migrated = true; this.migrateLocal(user.uid, this.localKey()); }
-      },
-      e => cb(null, false, e)));
-  },
-
-  // First sign-in on a device: copy items saved on this device into the account.
-  async migrateLocal(uid, localKey){
-    const key = "qrinv.migrated." + uid + "." + this.inv;
-    let local = [];
-    try { if (localStorage.getItem(key)) return; local = JSON.parse(localStorage.getItem(localKey) || "[]"); } catch(e){ return; }
+  // First sign-in on a device: copy what this device saved into the account.
+  async migrateLocal(name, t, current){
+    const flag = "qrinv.migrated." + this.user.uid + "." + name;
+    try { if (localStorage.getItem(flag)) return; } catch(e){ return; }
     let n = 0;
-    for (const it of local){
-      const id = idFor(it.code);
-      if (!this.items.has(id)){ try { await this.put(id, it); n++; } catch(e){ return; } }
+    for (const [id, v] of readLocal(name)) if (!current.has(id)){ try { await t.put(id, v); n++; } catch(e){ return; } }
+    try { localStorage.setItem(flag, "1"); } catch(e){}
+    if (n) toast(`Moved ${n} record${n > 1 ? "s" : ""} from this device into your account.`, 4000);
+  },
+
+  async write(table, field, id, val){
+    const t = this.tables[table];
+    if (val === null){ this[field].delete(id); this.onChange(); return t.del(id); }
+    this[field].set(id, val); this.onChange();          // optimistic; the live snapshot confirms it
+    try { await t.put(id, val); }
+    catch(e){
+      const c = e && e.code;
+      if (c === "invalid_argument" || c === "permission-denied"){ this.readOnly = true; toast("You don't have permission to change this inventory."); }
+      else if (c === "quota_exceeded" || c === "resource-exhausted") toast("Storage limit reached — delete some old records first.", 5000);
+      else toast("Couldn't save — check your connection and try again.");
+      throw e;
     }
-    try { localStorage.setItem(key, "1"); } catch(e){}
-    if (n) toast(`Moved ${n} item${n > 1 ? "s" : ""} from this device into your account.`, 4000);
   },
 
-  listen(subscribe){
-    if (this.unsub) this.unsub();
-    this.items = new Map(); this.onChange();
-    let first = true;
-    const timer = setTimeout(() => { if (first) toast("Still connecting — your list may be out of date.", 4000); }, 10000);
-    this.unsub = subscribe((rows, fromCache, err) => {
-      if (err){ clearTimeout(timer); first = false;
-        toast("Couldn't load inventory (" + (err.code || "error") + ").", 5000); this.onChange(); return; }
-      this.items = new Map(rows);
-      if (!fromCache){ first = false; clearTimeout(timer); }
-      this.onChange();
-    });
-  },
-
-  persistLocal(){
-    try { localStorage.setItem(this.localKey(), JSON.stringify([...this.items.values()])); } catch(e){}
-  },
   get(code){ return this.items.get(idFor(code)); },
-  async save(item){
-    const id = idFor(item.code); item = {...item, updatedAt: now()};
-    if (this.put){
-      this.items.set(id, item);   // optimistic; the live snapshot confirms it
-      try { await this.put(id, item); }
-      catch(e){
-        const c = e && e.code;
-        if (c === "invalid_argument" || c === "permission-denied"){ this.readOnly = true; toast("You don't have permission to change this inventory."); }
-        else if (c === "quota_exceeded" || c === "resource-exhausted") toast("Storage limit reached — try again later or delete some items.", 5000);
-        else toast("Couldn't save — check your connection and try again.");
-        throw e;
-      }
-    } else { this.items.set(id, item); this.persistLocal(); this.onChange(); }
-  },
-  async remove(code){
-    const id = idFor(code);
-    if (this.del){ this.items.delete(id); await this.del(id); this.onChange(); }
-    else { this.items.delete(id); this.persistLocal(); this.onChange(); }
-  }
+  save(item){ return this.write("items", "items", idFor(item.code), {...item, updatedAt: now()}); },
+  remove(code){ return this.write("items", "items", idFor(code), null); },
+  saveOrder(o){ return this.write("orders", "orders", o.id, {...o, updatedAt: now()}); },
+  removeOrder(id){ return this.write("orders", "orders", id, null); },
+  openOrderFor(code){ return [...this.orders.values()].find(o => o.code === code && o.status !== "received"); }
 };
+function readLocal(name){
+  const map = new Map();
+  try {
+    const raw = localStorage.getItem("qrinv." + name);
+    if (raw) for (const v of JSON.parse(raw)) map.set(v.id || idFor(v.code), v);
+  } catch(e){ }
+  return map;
+}
 
 async function adjust(code, delta, note){
   const it = Store.get(code); if (!it) return;
@@ -545,13 +591,14 @@ function handleCode(raw){
 
 /* ---------- sheets (item detail & form) ---------- */
 function openSheet(html){ $("#sheet").innerHTML = html; $("#backdrop").classList.add("open"); }
-function closeSheet(){ $("#backdrop").classList.remove("open"); openCode = null; }
+function closeSheet(){ $("#backdrop").classList.remove("open"); openCode = null; openOrderId = null; }
 $("#backdrop").addEventListener("click", e => { if (e.target.id === "backdrop") closeSheet(); });
-let openCode = null;
+let openCode = null, openOrderId = null;
 
 function openItem(code){
   const it = Store.get(code); if (!it){ closeSheet(); return; }
-  openCode = code;
+  openCode = code; openOrderId = null;
+  const ord = Store.openOrderFor(code);
   const low = it.min !== "" && it.min != null && Number(it.qty) <= Number(it.min);
   const hist = (it.history || []).slice(0, 8).map(h =>
     `<div><span>${fmtTime(h.t)}${h.note ? " · " + esc(h.note) : ""}</span><span class="${h.d >= 0 ? "plus" : "minus"}">${h.d >= 0 ? "+" : ""}${h.d} → ${h.q}</span></div>`).join("");
@@ -569,12 +616,16 @@ function openItem(code){
       <button data-a="add" class="primary" style="flex:0 0 auto">Add</button>
     </div>
     <dl class="kv">
-      ${it.location ? `<dt>Location</dt><dd>${esc(it.location)}</dd>` : ""}
+      <dt>Shelf</dt><dd>${it.location ? esc(it.location) : '<span class="muted">Not set</span>'}</dd>
       ${it.category ? `<dt>Category</dt><dd>${esc(it.category)}</dd>` : ""}
       ${it.min !== "" && it.min != null ? `<dt>Low at</dt><dd>${esc(it.min)} or fewer</dd>` : ""}
+      ${hasNum(it.shipDays) ? `<dt>Shipping</dt><dd>usually ${plural(Number(it.shipDays), "day")}</dd>` : ""}
       ${it.notes ? `<dt>Notes</dt><dd>${esc(it.notes)}</dd>` : ""}
       <dt>Updated</dt><dd>${it.updatedAt ? fmtTime(it.updatedAt) : "—"}</dd>
     </dl>
+    ${ord ? `<button data-a="vieworder" data-id="${esc(ord.id)}" style="width:100%;margin-bottom:10px;justify-content:space-between">
+        <span><span class="tag ord" style="margin:0 8px 0 0">ON ORDER</span>${Number(ord.qty)||0} coming</span><span class="muted">${esc(etaInfo(ord).text)} ›</span></button>`
+      : `<button data-a="order" style="width:100%;margin-bottom:10px">🚚 Mark as ordered</button>`}
     <div class="row"><button data-a="edit">Edit</button><button data-a="qr">QR label</button><button data-a="del" class="danger">Delete</button></div>
     <div id="qrArea"></div>
     ${hist ? `<div class="hist"><b style="color:var(--ink)">History</b>${hist}</div>` : ""}
@@ -594,6 +645,8 @@ $("#sheet").addEventListener("click", async e => {
     else if (a === "add") await adjust(code, amt(), "added");
     else if (a === "take") await adjust(code, -amt(), "removed");
     else if (a === "edit") return openForm(Store.get(code), false);
+    else if (a === "order") return openOrderForm({code}, true);
+    else if (a === "vieworder") return openOrder(b.dataset.id);
     else if (a === "qr"){
       const it = Store.get(code);
       $("#qrArea").innerHTML = `<div class="qrbox">${qrSvg(it.code)}</div><button data-a="savelabel" class="primary" style="width:100%">Save label image</button>`;
@@ -605,11 +658,10 @@ $("#sheet").addEventListener("click", async e => {
       await Store.remove(code); closeSheet(); toast("Deleted."); return;
     }
   } catch(err){ /* toast already shown */ }
-  if (a !== "save" && Store.mode === "local") openItem(code);
 });
 
 function openForm(it, isNew){
-  openCode = isNew ? null : it.code;
+  openCode = isNew ? null : it.code; openOrderId = null;
   openSheet(`
     <div class="row" style="align-items:flex-start">
       <div><h3>${isNew ? "New item" : "Edit item"}</h3><div class="muted">${esc(invLabel(Store.inv))}</div>${isNew && it.code ? `<div class="code">Scanned: ${esc(it.code)}</div>` : ""}</div>
@@ -621,7 +673,10 @@ function openForm(it, isNew){
         <div><label>Quantity</label><input name="qty" type="number" inputmode="numeric" min="0" value="${esc(it.qty ?? 1)}"></div>
         <div><label>Low-stock alert at</label><input name="min" type="number" inputmode="numeric" min="0" value="${esc(it.min ?? "")}" placeholder="optional"></div>
       </div>
-      <label>Location</label><input name="location" value="${esc(it.location)}" placeholder="e.g. Garage shelf B" list="locList">
+      <div class="row">
+        <div><label>Shelf</label><input name="location" value="${esc(it.location)}" placeholder="e.g. Shelf A" list="locList"></div>
+        <div><label>Usual shipping (days)</label><input name="shipDays" type="number" inputmode="numeric" min="0" value="${esc(it.shipDays ?? "")}" placeholder="optional"></div>
+      </div>
       <label>Category</label><input name="category" value="${esc(it.category)}" placeholder="e.g. Electrical" list="catList">
       <label>Notes</label><textarea name="notes" placeholder="optional">${esc(it.notes)}</textarea>
       <label>Code</label><input name="code" value="${esc(it.code)}" ${isNew ? "" : "readonly"} placeholder="Leave blank to generate one">
@@ -644,6 +699,7 @@ function openForm(it, isNew){
     const item = {
       code, name: f.name.value.trim(), qty,
       min: f.min.value === "" ? "" : Math.max(0, parseInt(f.min.value, 10) || 0),
+      shipDays: f.shipDays.value === "" ? "" : Math.max(0, parseInt(f.shipDays.value, 10) || 0),
       location: f.location.value.trim(), category: f.category.value.trim(), notes: f.notes.value.trim(),
       createdAt: prev ? (prev.createdAt || now()) : now(), history
     };
@@ -660,26 +716,35 @@ function distinct(field){
   return [...new Set([...Store.items.values()].map(i => i[field]).filter(Boolean))].sort((a,b) => a.localeCompare(b));
 }
 function isLow(it){ return it.min !== "" && it.min != null && Number(it.qty) <= Number(it.min); }
-function sortedItems(){ return [...Store.items.values()].sort((a,b) => (a.name||"").localeCompare(b.name||"")); }
+const NO_SHELF = "No shelf";
+const shelfOf = i => (i.location || "").trim() || NO_SHELF;
+const shelfCmp = (a, b) => a === b ? 0 : a === NO_SHELF ? 1 : b === NO_SHELF ? -1 : a.localeCompare(b, undefined, {numeric: true, sensitivity: "base"});
+function sortedItems(){
+  return [...Store.items.values()].sort((a, b) => shelfCmp(shelfOf(a), shelfOf(b)) || (a.name||"").localeCompare(b.name||"", undefined, {numeric: true}));
+}
 
 function renderItems(){
   const all = sortedItems();
   $("#stItems").textContent = all.length;
   $("#stUnits").textContent = all.reduce((s,i) => s + (Number(i.qty)||0), 0);
   $("#stLow").textContent = all.filter(isLow).length;
-  const chips = ["All", "Low stock", ...distinct("category")];
+  const chips = ["All", "Low stock", "On order", ...distinct("category")];
   if (!chips.includes(filter)) filter = "All";
   $("#chips").innerHTML = chips.map(c => `<button class="chip ${c === filter ? "on" : ""}" data-c="${esc(c)}">${esc(c)}</button>`).join("");
   const q = $("#search").value.trim().toLowerCase();
   const shown = all.filter(i =>
-    (filter === "All" || (filter === "Low stock" ? isLow(i) : i.category === filter)) &&
+    (filter === "All" || (filter === "Low stock" ? isLow(i) : filter === "On order" ? !!Store.openOrderFor(i.code) : i.category === filter)) &&
     (!q || [i.name, i.code, i.location, i.category, i.notes].some(v => String(v||"").toLowerCase().includes(q))));
-  $("#list").innerHTML = shown.length ? shown.map(i => `
+  const groups = new Map();
+  for (const i of shown){ const k = shelfOf(i); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(i); }
+  $("#list").innerHTML = shown.length ? [...groups].map(([shelf, list]) => `
+    <div class="grouphead"><span>${esc(shelf)}</span><span>${plural(list.length, "item")} · ${plural(list.reduce((n, i) => n + (Number(i.qty)||0), 0), "unit")}</span></div>` +
+    list.map(i => `
     <div class="item ${isLow(i) ? "low" : ""}" data-code="${esc(i.code)}">
-      <div class="meta"><div class="name">${esc(i.name || "Unnamed")}${isLow(i) ? '<span class="tag">LOW</span>' : ""}</div>
-      <div class="sub">${esc([i.location, i.category].filter(Boolean).join(" · ") || i.code)}</div></div>
+      <div class="meta"><div class="name">${esc(i.name || "Unnamed")}${isLow(i) ? '<span class="tag">LOW</span>' : ""}${Store.openOrderFor(i.code) ? '<span class="tag ord">ORDERED</span>' : ""}</div>
+      <div class="sub">${esc([i.category, i.code].filter(Boolean).join(" · "))}</div></div>
       <div class="qty">${Number(i.qty)||0}</div>
-    </div>`).join("")
+    </div>`).join("")).join("")
     : `<div class="empty">${all.length ? "No matches." : "No items yet. Scan a code or tap “Add item” to start."}</div>`;
 }
 $("#chips").onclick = e => { const c = e.target.closest("[data-c]"); if (c){ filter = c.dataset.c; renderItems(); } };
@@ -691,7 +756,7 @@ $("#genBtn").onclick = () => openForm({code: newCode()}, true);
 function renderLabels(){
   const all = sortedItems();
   $("#labels").innerHTML = all.length ? all.map(i => `
-    <div class="label" data-code="${esc(i.code)}">${qrSvg(i.code)}<div class="ln">${esc(i.name || "Unnamed")}</div><div class="lc">${esc(i.code)}</div></div>`).join("")
+    <div class="label" data-code="${esc(i.code)}">${qrSvg(i.code)}<div class="ln">${esc(i.name || "Unnamed")}</div><div class="lc">${esc(i.code)}</div><div class="lc">${esc(shelfOf(i))}</div></div>`).join("")
     : `<div class="empty" style="grid-column:1/-1">Labels for your items show up here.</div>`;
   const pages = Math.max(1, Math.ceil(all.length / PER_PAGE)), cur = $("#pageSel").value;
   $("#pageSel").innerHTML = Array.from({length: pages}, (_, p) =>
@@ -714,12 +779,167 @@ function renderRecent(){
 $("#recent").onclick = e => { const r = e.target.closest("[data-code]"); if (r) openItem(r.dataset.code); };
 
 function toCsv(){
-  const cols = ["code","name","qty","min","location","category","notes","updatedAt"];
+  const cols = ["shelf","name","qty","min","category","shipDays","onOrder","code","notes","updatedAt"];
   const cell = v => { v = v == null ? "" : String(v); return /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; };
-  return [cols.join(","), ...sortedItems().map(i => cols.map(c =>
-    cell(c === "updatedAt" && i[c] ? new Date(i[c]).toISOString() : i[c])).join(","))].join("\n");
+  const val = (i, c) => c === "shelf" ? shelfOf(i)
+    : c === "onOrder" ? ((Store.openOrderFor(i.code) || {}).qty ?? "")
+    : c === "updatedAt" && i[c] ? new Date(i[c]).toISOString() : i[c];
+  return [cols.join(","), ...sortedItems().map(i => cols.map(c => cell(val(i, c))).join(","))].join("\n");
 }
 $("#csvBtn").onclick = () => saveFile(`${invLabel(Store.inv).toLowerCase().replace(/\s+/g,"-")}-${new Date().toISOString().slice(0,10)}.csv`, toCsv());
+
+/* ---------- orders ---------- */
+const sortedOrders = () => [...Store.orders.values()];
+function orderName(o){ const it = o.code && Store.get(o.code); return (it && it.name) || o.name || "Unnamed item"; }
+function orderRow(o){
+  const info = etaInfo(o), done = o.status === "received";
+  const tag = done ? `<span class="tag done">RECEIVED</span>`
+    : info.days != null && info.days < 0 ? `<span class="tag late">LATE</span>` : "";
+  const sub = done ? `Received ${o.receivedOn ? fmtDay(parseDay(o.receivedOn)) : ""}` : info.text;
+  return `<div class="item" data-order="${esc(o.id)}">
+    <div class="meta"><div class="name">${esc(orderName(o))}${tag}</div>
+    <div class="sub">${esc([sub, o.supplier].filter(Boolean).join(" · "))}</div></div>
+    <div class="qty">×${Number(o.qty)||0}</div></div>`;
+}
+function renderOrders(){
+  const all = sortedOrders();
+  const open = all.filter(o => o.status !== "received").sort((a, b) => {
+    const ea = etaOf(a), eb = etaOf(b);
+    return ea && eb ? ea - eb : ea ? -1 : eb ? 1 : String(a.orderedOn).localeCompare(String(b.orderedOn));
+  });
+  const done = all.filter(o => o.status === "received")
+    .sort((a, b) => String(b.receivedOn || "").localeCompare(String(a.receivedOn || "")) || (b.updatedAt||0) - (a.updatedAt||0)).slice(0, 20);
+  const days = open.map(o => etaInfo(o).days);
+  $("#stOpen").textContent = open.length;
+  $("#stWeek").textContent = days.filter(d => d != null && d >= 0 && d <= 7).length;
+  $("#stLate").textContent = days.filter(d => d != null && d < 0).length;
+  $("#orderBadge").textContent = open.length || "";
+  const needs = sortedItems().filter(i => isLow(i) && !Store.openOrderFor(i.code));
+  $("#needsList").innerHTML = needs.length ? needs.map(i => `
+    <div class="item low" data-code="${esc(i.code)}">
+      <div class="meta"><div class="name">${esc(i.name || "Unnamed")}</div>
+      <div class="sub">${esc(shelfOf(i))} · ${Number(i.qty)||0} left, alert at ${esc(i.min)}</div></div>
+      <button class="primary act" data-ordernow="${esc(i.code)}">Order</button></div>`).join("")
+    : `<div class="empty">Nothing is low right now. Items show up here when they hit their low-stock number.</div>`;
+  $("#onWayList").innerHTML = open.length ? open.map(orderRow).join("")
+    : `<div class="empty">No open orders. Tap “Mark as ordered” on an item, or “New order”.</div>`;
+  $("#receivedList").innerHTML = done.length ? done.map(orderRow).join("") : `<div class="empty">Received orders show up here.</div>`;
+}
+["#onWayList", "#receivedList"].forEach(sel => $(sel).onclick = e => { const r = e.target.closest("[data-order]"); if (r) openOrder(r.dataset.order); });
+$("#needsList").onclick = e => {
+  const b = e.target.closest("[data-ordernow]"); if (b) return openOrderForm({code: b.dataset.ordernow}, true);
+  const r = e.target.closest("[data-code]"); if (r) openItem(r.dataset.code);
+};
+$("#newOrderBtn").onclick = () => openOrderForm({}, true);
+
+function openOrder(id){
+  const o = Store.orders.get(id); if (!o){ closeSheet(); return; }
+  openOrderId = id; openCode = null;
+  const it = o.code && Store.get(o.code), info = etaInfo(o), done = o.status === "received";
+  openSheet(`
+    <div class="row" style="align-items:flex-start">
+      <div><h3>${esc(orderName(o))} <span class="muted" style="font-weight:500">×${Number(o.qty)||0}</span></h3>
+      <div class="muted">${done ? "Received" : "Ordered"} · ${esc(invLabel(Store.inv))}</div></div>
+      <button data-a="close" style="flex:0 0 auto">✕</button>
+    </div>
+    ${done ? "" : `<p class="eta" style="color:${info.days != null && info.days < 0 ? "var(--danger)" : "var(--ink)"}">${esc(info.text)}</p>`}
+    <dl class="kv">
+      <dt>Ordered</dt><dd>${fmtDay(parseDay(o.orderedOn))}</dd>
+      <dt>Shipping</dt><dd>${hasNum(o.shipDays) ? plural(Number(o.shipDays), "day") : '<span class="muted">Not set</span>'}</dd>
+      ${done ? `<dt>Received</dt><dd>${o.receivedOn ? fmtDay(parseDay(o.receivedOn)) : "—"}</dd>` : ""}
+      ${o.supplier ? `<dt>Supplier</dt><dd>${esc(o.supplier)}</dd>` : ""}
+      ${it ? `<dt>Shelf</dt><dd>${esc(shelfOf(it))}</dd><dt>In stock</dt><dd>${Number(it.qty)||0}</dd>` : ""}
+      ${o.notes ? `<dt>Notes</dt><dd>${esc(o.notes)}</dd>` : ""}
+    </dl>
+    ${done ? `<button data-o="reopen" style="width:100%;margin-bottom:10px">Move back to “On the way”</button>`
+      : `<button data-o="receive" class="primary big" style="margin-bottom:10px">✓ Mark received${it ? ` · add ${Number(o.qty)||0} to stock` : ""}</button>`}
+    <div class="row">${it ? `<button data-o="item">View item</button>` : ""}<button data-o="edit">Edit</button><button data-o="del" class="danger">Delete</button></div>
+  `);
+}
+$("#sheet").addEventListener("click", async e => {
+  const b = e.target.closest("[data-o]"); if (!b) return;
+  const o = Store.orders.get(openOrderId); if (!o) return;
+  const a = b.dataset.o;
+  try {
+    if (a === "item") return openItem(o.code);
+    if (a === "edit") return openOrderForm(o, false);
+    if (a === "receive"){
+      await Store.saveOrder({...o, status: "received", receivedOn: todayStr()});
+      const it = o.code && Store.get(o.code);
+      if (it){ await adjust(o.code, Number(o.qty) || 0, "order received"); toast(`Received — added ${Number(o.qty)||0} to ${it.name || "stock"}.`); }
+      else toast("Marked received.");
+    }
+    else if (a === "reopen") await Store.saveOrder({...o, status: "ordered", receivedOn: ""});
+    else if (a === "del"){
+      if (!b.classList.contains("armed")){ b.classList.add("armed"); b.textContent = "Tap to confirm"; setTimeout(() => { b.classList.remove("armed"); b.textContent = "Delete"; }, 3000); return; }
+      await Store.removeOrder(o.id); closeSheet(); toast("Order deleted.");
+    }
+  } catch(err){ /* toast already shown */ }
+});
+
+function openOrderForm(seed, isNew){
+  openCode = null; openOrderId = isNew ? null : seed.id;
+  const items = sortedItems(), linked = seed.code && Store.get(seed.code);
+  const ship = seed.shipDays ?? (linked ? linked.shipDays : "") ?? "";
+  const suppliers = [...new Set(sortedOrders().map(o => o.supplier).filter(Boolean))];
+  openSheet(`
+    <div class="row" style="align-items:flex-start">
+      <div><h3>${isNew ? "Mark as ordered" : "Edit order"}</h3><div class="muted">${esc(invLabel(Store.inv))}</div></div>
+      <button data-a="close" style="flex:0 0 auto">✕</button>
+    </div>
+    <form id="orderForm">
+      <label>Item</label>
+      <select name="code">
+        <option value="">Something not in this inventory…</option>
+        ${items.map(i => `<option value="${esc(i.code)}" ${i.code === seed.code ? "selected" : ""}>${esc(i.name || i.code)} — ${esc(shelfOf(i))}</option>`).join("")}
+      </select>
+      <div id="nameWrap"><label>Item name</label><input name="name" value="${esc(seed.name || "")}" placeholder="e.g. Packing tape"></div>
+      <div class="row">
+        <div><label>Quantity ordered</label><input name="qty" type="number" inputmode="numeric" min="1" value="${esc(seed.qty ?? 1)}" required></div>
+        <div><label>Shipping time (days)</label><input name="shipDays" type="number" inputmode="numeric" min="0" value="${esc(ship)}" placeholder="e.g. 5"></div>
+      </div>
+      <div class="row">
+        <div><label>Ordered on</label><input name="orderedOn" type="date" value="${esc(seed.orderedOn || todayStr())}" required></div>
+        <div><label>Supplier</label><input name="supplier" value="${esc(seed.supplier || "")}" placeholder="optional" list="supList"></div>
+      </div>
+      <datalist id="supList">${suppliers.map(v => `<option value="${esc(v)}">`).join("")}</datalist>
+      <label>Notes</label><textarea name="notes" placeholder="optional — order #, tracking link…">${esc(seed.notes || "")}</textarea>
+      <p class="eta" id="etaPreview"></p>
+      <button class="primary big" style="margin-top:12px">${isNew ? "Save order" : "Save changes"}</button>
+    </form>
+  `);
+  const f = $("#orderForm");
+  const sync = () => {
+    $("#nameWrap").classList.toggle("hidden", !!f.code.value);
+    $("#etaPreview").textContent = etaInfo({orderedOn: f.orderedOn.value || todayStr(), shipDays: f.shipDays.value}).text;
+  };
+  f.code.onchange = () => {
+    const it = Store.get(f.code.value);
+    if (it && hasNum(it.shipDays) && f.shipDays.value === "") f.shipDays.value = it.shipDays;
+    sync();
+  };
+  f.shipDays.oninput = f.orderedOn.oninput = sync; sync();
+  f.onsubmit = async e => {
+    e.preventDefault();
+    const code = f.code.value, it = code && Store.get(code);
+    if (!it && !f.name.value.trim()){ toast("Pick an item or type a name."); return; }
+    const shipDays = f.shipDays.value === "" ? "" : Math.max(0, parseInt(f.shipDays.value, 10) || 0);
+    const id = seed.id || ("o" + Array.from(crypto.getRandomValues(new Uint8Array(8)), b => pad2(b.toString(16))).join(""));
+    const order = {
+      id, code: it ? code : "", name: it ? (it.name || "") : f.name.value.trim(),
+      qty: Math.max(1, parseInt(f.qty.value, 10) || 1), shipDays, orderedOn: f.orderedOn.value || todayStr(),
+      supplier: f.supplier.value.trim(), notes: f.notes.value.trim(),
+      status: seed.status || "ordered", receivedOn: seed.receivedOn || "", createdAt: seed.createdAt || now()
+    };
+    try {
+      await Store.saveOrder(order);
+      // Remember the shipping time on the item so the next order fills it in.
+      if (it && shipDays !== "" && Number(it.shipDays) !== shipDays) await Store.save({...it, shipDays});
+    } catch(err){ return; }
+    toast(isNew ? "Marked as ordered." : "Saved.");
+    openOrder(id);
+  };
+}
 
 /* ---------- nav & boot ---------- */
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
@@ -767,8 +987,10 @@ Store.onChange = () => {
     : Store.mode === "firebase" ? "Synced ✓"
     : FIREBASE_CONFIG.apiKey ? "Sign in to sync" : "Saved on this device";
   pill.classList.toggle("local", Store.mode === "local");
-  renderItems(); renderLabels(); renderRecent();
-  if (openCode && $("#backdrop").classList.contains("open") && !$("#itemForm")) openItem(openCode);
+  renderItems(); renderLabels(); renderRecent(); renderOrders();
+  if ($("#backdrop").classList.contains("open") && !$("#itemForm") && !$("#orderForm")){
+    if (openCode) openItem(openCode); else if (openOrderId) openOrder(openOrderId);
+  }
 };
 Store.init();
 })();
